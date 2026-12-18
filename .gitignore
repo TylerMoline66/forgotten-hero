@@ -1,0 +1,18 @@
+# Godot 4 build cache (like node_modules). Never commit.
+.godot/
+/android/
+
+# Exported builds
+/builds/
+*.exe
+*.pck
+*.x86_64
+*.zip
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Voxel Tools add-on: each person downloads it (see README, "Voxel earth").
+# It holds large per-platform binaries, so it stays out of Git.
+/addons/
