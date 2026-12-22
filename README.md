@@ -49,6 +49,8 @@ Godot rebuilds `.godot/` on its own; `addons/` is the Voxel Tools download.
 | Jump | A (Cross) | Space |
 | Talk / continue (next to someone) | A (Cross) | E |
 | Free the mouse | Start | Esc |
+| Test: fade the mist in / out | Back (Select) | M |
+| Test: color pooling pass on / off | | P |
 
 ## The morning
 
@@ -138,6 +140,23 @@ Known rough edges: the field stones don't sink if you dig a crater under them,
 and the ground outside the field doesn't reshape yet (that's the next step if
 the field feels right).
 
+## The painted look (Dec 22, 2026)
+
+The art direction decided on Dec 18 is now in the game. The world is
+painted in brush strokes that differ by element: earth is heavy and blocky,
+water long and curling, air light and sweeping (the sky, wind through the
+grass), and the lanterns have short, flickering fire strokes. Built things
+sit halfway between fine strokes and the land's flowing ones. The world has
+no outlines. Shapes get deeper color where they meet. The hero, the other
+people and any earth he bends get a soft, dark painted edge that breaks where
+the sun hits. Trees, banners, bunting and grass sway in the wind, and the
+strokes drift. Houses move at half the land's pace.
+
+Press M (Back on a controller) to fade the mist in. It's a light grey-green
+hue, the hero keeps most of his color, and everything slows to half speed
+without stopping. P switches the screen pass off, so you can compare how it
+looks and how fast it runs.
+
 ## What's placeholder
 
 Everything you see and hear. The hero is a first rigged model (`models/hero.glb`); set `USE_HERO_MODEL` to false at the top of `scripts/player.gd` to go back to the capsule version. The other characters are made of capsules, the village of
@@ -158,7 +177,9 @@ audio replace them later without changing how the game plays.
 - `scripts/melee.gd` – stone armor, the light combo and the heavy attack
 - `scripts/training_post.gd` – the post you practise on
 - `scripts/character_anim.gd` – walk cycle, breathing, the stomp and throw animations
-- `scripts/toon.gd` – the look: cel shading with violet shadows, painted variation, heavy ink lines
+- `scripts/toon.gd` – the look: brush strokes per element, soft painted edge on people and bent earth, color pooling where shapes meet, painted sky
+- `scripts/paint_world.gd` – the living world's clock (the mist slows it to half speed), mist level, wind, and the pooling pass on the camera
+- `scripts/grass.gd` – grass tufts that ripple in the wind
 - `models/hero.glb` – the hero's rigged model, from the Blender work (proposal look)
 - `scripts/hero_model.gd` – loads the hero model, turns the existing animations into bone poses, swings the scarf bones, applies the toon look
 - `scripts/character_model.gd` – the jointed placeholder body (the friend and the woman, and the hero's fallback)

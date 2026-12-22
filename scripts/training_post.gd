@@ -58,6 +58,6 @@ func _cyl(parent: Node3D, r: float, h: float, pos: Vector3, color: Color, outlin
 	cm.height = h
 	mi.mesh = cm
 	mi.position = pos
-	mi.material_override = Toon.mat(color, outline, 0.035, true)
+	mi.material_override = Toon.world(color, Toon.Brush.BUILT, true)
 	parent.add_child(mi)
 	return mi

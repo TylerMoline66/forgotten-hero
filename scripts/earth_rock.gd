@@ -51,7 +51,7 @@ var _path_t := 0.0
 func _ready() -> void:
 	_mesh = MeshInstance3D.new()
 	_mesh.mesh = Toon.rock_mesh(RADIUS, randi() % 1000)
-	_mesh.material_override = Toon.mat(ROCK_COLOR, true, 0.035, true)
+	_mesh.material_override = Toon.earth(ROCK_COLOR, true, 0.035)
 	add_child(_mesh)
 
 
@@ -96,14 +96,14 @@ func _spawn_crater(ground: Vector3) -> void:
 	cm.bottom_radius = 0.75
 	cm.height = 0.04
 	hole.mesh = cm
-	hole.material_override = Toon.mat(CRATER_COLOR, false)
+	hole.material_override = Toon.earth(CRATER_COLOR)
 	crater.add_child(hole)
 	# Broken lip of earth around the hole
 	for i in 7:
 		var a := TAU * float(i) / 7.0 + randf_range(-0.2, 0.2)
 		var chunk := MeshInstance3D.new()
 		chunk.mesh = Toon.rock_mesh(randf_range(0.14, 0.22), randi() % 1000, Vector3(1.0, 0.6, 1.0))
-		chunk.material_override = Toon.mat(DUST_COLOR.darkened(0.25), true, 0.015, true)
+		chunk.material_override = Toon.earth(DUST_COLOR.darkened(0.25), true, 0.015)
 		chunk.position = Vector3(cos(a) * 0.85, 0.05, sin(a) * 0.85)
 		chunk.rotation = Vector3(randf_range(-0.5, 0.5), randf(), randf_range(-0.5, 0.5))
 		crater.add_child(chunk)

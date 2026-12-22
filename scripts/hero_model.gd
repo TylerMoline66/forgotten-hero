@@ -16,6 +16,19 @@ const MODEL_PATH := "res://models/hero.glb"
 const HIPS_HEIGHT := 0.93      # where character_anim.gd puts the hips
 const OUTLINE := 0.026
 const NO_OUTLINE := ["eye", "eye_white", "mouth"]
+# Brushwork eases off on faces and hands so expressions stay readable.
+const SKIN := ["skin", "eye", "eye_white", "mouth"]
+# The model's palette, from blender/protagonist-v3/build_hero_v3.py (COL).
+const PALETTE := {
+	"skin": Color(0.80, 0.55, 0.38), "hair": Color(0.12, 0.08, 0.06),
+	"tunic": Color(0.30, 0.44, 0.26), "tunic_trim": Color(0.55, 0.47, 0.30),
+	"pants": Color(0.58, 0.47, 0.32), "patch_a": Color(0.42, 0.30, 0.22),
+	"patch_b": Color(0.36, 0.40, 0.52), "patch_c": Color(0.62, 0.55, 0.40),
+	"wrap": Color(0.84, 0.78, 0.64), "shoe": Color(0.30, 0.20, 0.13),
+	"belt": Color(0.36, 0.25, 0.16), "saffron": Color(0.96, 0.62, 0.14),
+	"scarf_green": Color(0.16, 0.42, 0.24), "eye": Color(0.07, 0.05, 0.05),
+	"eye_white": Color(0.93, 0.90, 0.84), "mouth": Color(0.50, 0.25, 0.20),
+}
 
 # Animated joints and their parents, parents first.
 const JOINTS := [
@@ -242,7 +255,7 @@ func _swing_scarf(placed: Dictionary, dt: float) -> void:
 
 # --- look ---------------------------------------------------------------------------
 
-## Swap the model's flat colors for the game's cel shader and ink lines.
+## Swap the model's flat colors for the game's painted look and soft edge.
 func _toon(model: Node) -> void:
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
@@ -256,7 +269,12 @@ func _toon(model: Node) -> void:
 				mat_name = m.resource_name
 				if m is BaseMaterial3D:
 					color = (m as BaseMaterial3D).albedo_color
-			mi.set_surface_override_material(s, Toon.mat(color, not (mat_name in NO_OUTLINE), OUTLINE))
+			# The .glb's colors come in black, so fall back to the model's own
+			# palette (build_hero_v3.py) by material name.
+			if color.get_luminance() < 0.01 and PALETTE.has(mat_name):
+				color = PALETTE[mat_name]
+			var brush := Toon.Brush.SKIN if mat_name in SKIN else Toon.Brush.FIGURE
+			mi.set_surface_override_material(s, Toon.mat(color, not (mat_name in NO_OUTLINE), OUTLINE, false, true, brush))
 
 
 ## The transform from a node inside the model up to this node.

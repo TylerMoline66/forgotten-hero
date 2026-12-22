@@ -16,11 +16,31 @@ Feel="*res://scripts/feel.gd"
 Sfx="*res://scripts/sfx.gd"
 Hud="*res://scripts/hud.gd"
 Quest="*res://scripts/quest.gd"
+PaintWorld="*res://scripts/paint_world.gd"
 
 [display]
 
 window/size/viewport_width=1600
 window/size/viewport_height=900
+
+[shader_globals]
+
+paint_time={
+"type": "float",
+"value": 0.0
+}
+paint_mist={
+"type": "float",
+"value": 0.0
+}
+paint_wind={
+"type": "vec2",
+"value": Vector2(0.8, 0.6)
+}
+paint_sun={
+"type": "vec3",
+"value": Vector3(0.4, 0.64, 0.6)
+}
 
 [physics]
 
