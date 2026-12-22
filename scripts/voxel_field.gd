@@ -95,7 +95,7 @@ func _ready() -> void:
 	var bm := BoxMesh.new()
 	bm.size = Vector3(size.x, 0.2, size.y)
 	under.mesh = bm
-	under.material_override = Toon.mat(SOIL_DEEP, false)
+	under.material_override = Toon.earth(SOIL_DEEP)
 	under.position = Vector3(0, -DEPTH - 0.1, 0)
 	add_child(under)
 	print("Forgotten Hero: the field is voxel earth (Voxel Tools found).")

@@ -49,7 +49,7 @@ func fill() -> void:
 	var bm := BoxMesh.new()
 	bm.size = size * Vector3(1.0, 1.0, 0.98)
 	mi.mesh = bm
-	mi.material_override = Toon.mat(Color(0.6, 0.47, 0.35), true, 0.04, true)
+	mi.material_override = Toon.earth(Color(0.6, 0.47, 0.35))
 	add_child(mi)
 	mi.scale = Vector3(1.3, 0.15, 1.0)
 	mi.position.y = -size.y * 0.4

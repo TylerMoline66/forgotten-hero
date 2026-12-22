@@ -21,10 +21,10 @@ func _ready() -> void:
 	add_child(cs)
 	var mi := MeshInstance3D.new()
 	mi.mesh = Toon.rock_mesh(radius, randi() % 1000, Vector3(1.2, 0.8, 1.0))
-	mi.material_override = Toon.mat(Color(0.52, 0.48, 0.42), true, 0.04, true)
+	mi.material_override = Toon.earth(Color(0.52, 0.48, 0.42), true, 0.04)
 	mi.position.y = radius * 0.5
 	add_child(mi)
-	_chunk_mat = Toon.mat(Color(0.52, 0.48, 0.42), true, 0.02, true)
+	_chunk_mat = Toon.earth(Color(0.52, 0.48, 0.42), true, 0.02)
 
 
 ## Punched: light hits chip it, a heavy (or the combo's finisher plus a jab) breaks it.

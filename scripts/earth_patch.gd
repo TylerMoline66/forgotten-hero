@@ -86,10 +86,10 @@ func _ready() -> void:
 
 	_mi = MeshInstance3D.new()
 	_mi.mesh = _mesh
-	var mat := Toon.mat(SOIL, false)
+	var mat := Toon.earth(SOIL).duplicate() as ShaderMaterial
 	var sh := Shader.new()
 	# Same painted cel look, but the color comes from each point (turned soil is darker)
-	sh.code = Toon.CEL_CODE.replace("vec3 col = albedo.rgb", "vec3 col = pow(COLOR.rgb, vec3(2.2))")
+	sh.code = Toon.paint_code().replace("vec3 col = albedo.rgb", "vec3 col = pow(COLOR.rgb, vec3(2.2))")
 	mat.shader = sh
 	mat.set_shader_parameter("rim_amount", 0.2)
 	_mi.material_override = mat
@@ -110,7 +110,7 @@ func _ready() -> void:
 	var bm := BoxMesh.new()
 	bm.size = Vector3(size.x, 0.2, size.y)
 	under.mesh = bm
-	under.material_override = Toon.mat(SOIL_DEEP, false)
+	under.material_override = Toon.earth(SOIL_DEEP)
 	under.position = Vector3(0, MIN_H - 0.15, 0)
 	add_child(under)
 
@@ -258,7 +258,7 @@ static func fling_clods(parent: Node, pos: Vector3, ground_y: float, count: int,
 		b.add_child(cs)
 		var mi := MeshInstance3D.new()
 		mi.mesh = Toon.rock_mesh(r, randi() % 1000, Vector3(1.0, 0.7, 1.0))
-		mi.material_override = Toon.mat(CHUNK_COLOR.darkened(randf_range(0.0, 0.3)), true, 0.012, true)
+		mi.material_override = Toon.earth(CHUNK_COLOR.darkened(randf_range(0.0, 0.3)), true, 0.012)
 		b.add_child(mi)
 		parent.add_child(b)
 		var a := randf() * TAU

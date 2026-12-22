@@ -78,7 +78,7 @@ func setup(p: CharacterBody3D, a: Node, rig: Node3D) -> void:
 	player = p
 	anim = a
 	_joints = rig.get_meta("joints")
-	_rock_mat = Toon.mat(ROCK_COLOR, true, 0.012, true)
+	_rock_mat = Toon.earth(ROCK_COLOR, true, 0.012)
 
 
 func _process(delta: float) -> void:
