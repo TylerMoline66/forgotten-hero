@@ -1,14 +1,19 @@
 extends Node3D
 ## The rocky field behind the kids' house, made of real voxel earth
-## (Zylann's Voxel Tools). Unlike the spring-sheet version (earth_patch.gd),
-## this earth can be carved in any direction: dig a crater, punch a hole into
-## the side of the dirt mound, tunnel right through it.
+## (Zylann's Voxel Tools, in addons/zylann.voxel). Unlike the heightmap version
+## (earth_patch.gd), this earth can be carved in any direction: dig a crater,
+## punch a hole into the side of the dirt mound, tunnel right through it.
 ##
-## Needs the Voxel Tools add-on (see README). Without it, main.gd quietly uses
-## earth_patch.gd instead, so the game always opens.
+## It's heavy earth, not water, same rules as earth_patch.gd. It never ripples
+## or wobbles. A hit tears the ground open in one go: a bowl with square
+## notches broken out of it, blocky slabs heaved up around the lip (capped, so
+## repeated hits dig deeper instead of piling up hills), and the slabs around
+## it hop once and land dead. Before the smack the ground rattles in little
+## blocks. Broken ground is lit flat per face, like split rock. The scars stay.
 ##
-## All the voxel classes are reached by name at runtime (ClassDB), never typed
-## in this file, so the script still loads in a Godot that doesn't have them.
+## main.gd uses this when the add-on is present (V switches to the other earth
+## to compare). All voxel classes are reached by name (ClassDB), never typed
+## here, so the script still loads in a Godot without the add-on.
 ##
 ## Same calls as earth_patch.gd: contains, height_at, tremor, crater, raise,
 ## trench, thump.
@@ -17,16 +22,24 @@ const Toon = preload("res://scripts/toon.gd")
 const EarthPatch = preload("res://scripts/earth_patch.gd")
 
 # --- tuning: change these and press F5 to feel the difference ---------------
-const VOXEL := 0.25            # metres per voxel. 1.0 if the add-on misbehaves with scaling
+const VOXEL := 0.25            # metres per voxel (smaller = finer, slower)
 const DEPTH := 4.0             # metres of earth below the surface
 const HEADROOM := 5.0          # metres above the surface that can be filled (mounds)
-const RIPPLE_SPEED := 6.0      # metres per second (shader)
+const SLAB := 0.45             # metres: size of the slabs the ground breaks into
+const GRAVITY := 30.0          # how hard hopping slabs fall back (more = heavier)
+const RIM_CAP := 0.4           # highest a lip can pile above the untouched field
+const NOTCHES := 3             # square bites broken out of each crater
+const LIP_SLABS := 6           # slabs heaved up around each crater
 const MOUND_AT := Vector3(-4.2, 0, -2.4)   # the dirt mound, relative to the field's centre
 const MOUND_RADIUS := 2.0
 const MOUND_HEIGHT := 1.6
 const SOIL := Color(0.62, 0.38, 0.22)
 const SOIL_TURNED := Color(0.4, 0.24, 0.14)
 const SOIL_DEEP := Color(0.3, 0.18, 0.11)
+
+## False = use the heightmap earth even when Voxel Tools is installed.
+## main.gd flips it with V and reloads the level.
+static var enabled := true
 
 var size := Vector2(14.0, 10.0)
 
@@ -35,13 +48,13 @@ var _vt             # VoxelTool
 var _mode_add := 0
 var _mode_remove := 1
 var _mat: ShaderMaterial
-var _scars: Image
+var _scars: Image                   # r: freshly turned (dries back), g: broken (stays)
 var _scar_tex: ImageTexture
 var _scar_dirty := false
 var _scar_fade_t := 0.0
-var _ripples := PackedVector4Array()
-var _ripple_i := 0
-var _tremor_left := 0.0
+var _jolts := PackedVector4Array()       # x, z, start time, kick
+var _jolt_size := PackedVector4Array()   # inner radius, outer radius, seed, 0
+var _jolt_i := 0
 var _mound_done := false
 var _wait_t := 0.0
 
@@ -56,11 +69,13 @@ func _ready() -> void:
 	_mode_add = ClassDB.class_get_integer_constant("VoxelTool", "MODE_ADD")
 	_mode_remove = ClassDB.class_get_integer_constant("VoxelTool", "MODE_REMOVE")
 
-	_scars = Image.create_empty(int(size.x / VOXEL), int(size.y / VOXEL), false, Image.FORMAT_R8)
+	_scars = Image.create_empty(int(size.x / VOXEL), int(size.y / VOXEL), false, Image.FORMAT_RG8)
 	_scars.fill(Color.BLACK)
 	_scar_tex = ImageTexture.create_from_image(_scars)
-	_ripples.resize(8)
-	_ripples.fill(Vector4(0, 0, -100.0, 0.0))
+	_jolts.resize(8)
+	_jolts.fill(Vector4(0, 0, -100.0, 0.0))
+	_jolt_size.resize(8)
+	_jolt_size.fill(Vector4(0, 1, 0, 0))
 	_mat = _make_material()
 
 	var gen = ClassDB.instantiate("VoxelGeneratorFlat")
@@ -119,42 +134,61 @@ func height_at(pos: Vector3) -> float:
 
 # --- bending the earth ------------------------------------------------------------
 
-## The small vibration before the smack: the ground under your foot trembles.
+## The small vibration before the smack: the ground under the knee rattles in
+## little blocks, building until the foot comes down. Nothing flows.
 func tremor(pos: Vector3, radius: float, time: float, strength: float = 1.0) -> void:
-	_tremor_left = time
 	_mat.set_shader_parameter("tremor", Vector4(pos.x, pos.z, radius, strength))
+	_mat.set_shader_parameter("tremor_time", Vector2(_now(), maxf(time, 0.01)))
 
 
-## Tear out a bowl of earth. On flat ground it leaves a crater with a lip; on
-## the side of the mound (pass the hit normal) it punches a hole inward, so
-## throw after throw digs a tunnel.
+## Tear the earth open: a jagged bowl, slabs heaved up around the lip, the
+## ground around it jolts, and clods fly. On the side of the mound (pass the
+## hit normal) it punches a hole inward, so throw after throw digs a tunnel.
 func crater(pos: Vector3, radius: float, depth: float, chunks: int = 6, normal := Vector3.UP) -> void:
 	if not _ready_to_edit():
 		return
 	normal = normal.normalized() if normal.length() > 0.01 else Vector3.UP
 	# A sphere that cuts a bowl exactly `radius` wide and `depth` deep
 	var r := (radius * radius + depth * depth) / (2.0 * depth)
-	var center := pos + normal * (r - depth)
-	_sphere(center, r, _mode_remove)
+	_vt.mode = _mode_remove
+	_vt.do_sphere(_terrain.to_local(pos + normal * (r - depth)), r / VOXEL)
 	if normal.y > 0.7:
-		# The thrown-up lip around the hole
-		for i in 7:
-			var a := TAU * i / 7.0 + randf_range(-0.2, 0.2)
-			var p := pos + Vector3(cos(a), 0, sin(a)) * radius * 1.05
-			_sphere(p + Vector3(0, -0.06, 0), radius * 0.28, _mode_add)
-	_scar(pos, radius * 1.3, 1.0)
-	_ripple(pos, depth * 0.9)
+		# Square bites broken out of the bowl's edge, so it reads as split rock
+		for i in NOTCHES:
+			var a := randf() * TAU
+			var p := pos + Vector3(cos(a), 0, sin(a)) * radius * randf_range(0.5, 0.9)
+			var w := VOXEL * randf_range(0.8, 1.6)
+			_box(p, Vector2(w, w * randf_range(0.7, 1.4)), pos.y - depth * randf_range(0.4, 0.8), pos.y + 0.3, _mode_remove)
+		# Broken slabs heaved up around the lip. Capped: a lip already at
+		# RIM_CAP gets no more, so hitting one spot digs deeper, not taller.
+		var cap := global_position.y + RIM_CAP
+		var a0 := randf() * TAU
+		for i in LIP_SLABS:
+			var a := a0 + TAU * i / LIP_SLABS + randf_range(-0.3, 0.3)
+			var p := pos + Vector3(cos(a), 0, sin(a)) * radius * randf_range(1.0, 1.25)
+			var top := height_at(p)
+			var h := minf(depth * randf_range(0.35, 0.8), cap - top)
+			if h < VOXEL * 0.4:
+				continue
+			var w := VOXEL * randf_range(1.0, 1.8)
+			_box(p, Vector2(w, w * randf_range(0.6, 1.3)), top - VOXEL, top + h, _mode_add)
+	_scar(pos, radius * 1.4, 1.0, 1.0)
+	_jolt(pos, radius * 1.2, radius * 2.4, clampf(depth * 4.5, 0.4, 1.6))
 	EarthPatch.fling_clods(get_parent(), pos, pos.y, chunks, 5.0 + depth * 6.0)
 
 
-## Push earth up: a mound or a low ridge.
+## Push the earth up: a broken outcrop of stacked slabs, not a smooth dome.
 func raise(pos: Vector3, radius: float, height: float) -> void:
 	if not _ready_to_edit():
 		return
-	var r := (radius * radius + height * height) / (2.0 * height)
-	_sphere(pos + Vector3(0, height - r, 0), r, _mode_add)
-	_scar(pos, radius, 0.6)
-	_ripple(pos, height * 0.5)
+	var top := height_at(pos)
+	_box(pos, Vector2(radius, radius) * 0.7, top - VOXEL, top + height, _mode_add)
+	for i in 4:
+		var a := TAU * i / 4.0 + randf_range(-0.4, 0.4)
+		var p := pos + Vector3(cos(a), 0, sin(a)) * radius * 0.6
+		_box(p, Vector2(radius, radius) * randf_range(0.35, 0.5), top - VOXEL, top + height * randf_range(0.3, 0.75), _mode_add)
+	_scar(pos, radius * 1.2, 0.6, 1.0)
+	_jolt(pos, radius, radius * 2.0, clampf(height * 3.0, 0.3, 1.2))
 
 
 ## A crack that runs out along the ground away from you, a bite at a time.
@@ -175,10 +209,11 @@ func trench(from: Vector3, dir: Vector3, length: float, width: float, depth: flo
 		)
 
 
-## A heavy footfall: a ripple and a faint dent.
+## A heavy footfall or a landing: the slabs underfoot jump and land, and the
+## ground there cracks a little.
 func thump(pos: Vector3, strength: float = 1.0) -> void:
-	_ripple(pos, 0.12 * strength)
-	_scar(pos, 0.5, 0.3 * strength)
+	_jolt(pos, 0.3, 1.0, 0.35 * strength)
+	_scar(pos, 0.5, 0.2 * strength, 0.5 * strength)
 
 
 # --- internals -------------------------------------------------------------------
@@ -187,18 +222,29 @@ func _ready_to_edit() -> bool:
 	return _vt != null and _mound_done
 
 
-func _sphere(world_center: Vector3, radius: float, mode: int) -> void:
+## A voxel box around a world point: half-size `half` on the ground, from
+## world height y0 to y1.
+func _box(center: Vector3, half: Vector2, y0: float, y1: float, mode: int) -> void:
+	var a: Vector3 = _terrain.to_local(Vector3(center.x - half.x, y0, center.z - half.y))
+	var b: Vector3 = _terrain.to_local(Vector3(center.x + half.x, y1, center.z + half.y))
+	var lo := Vector3i(roundi(minf(a.x, b.x)), roundi(minf(a.y, b.y)), roundi(minf(a.z, b.z)))
+	var hi := Vector3i(roundi(maxf(a.x, b.x)), roundi(maxf(a.y, b.y)), roundi(maxf(a.z, b.z)))
+	hi = hi.max(lo + Vector3i.ONE)
 	_vt.mode = mode
-	_vt.do_sphere(_terrain.to_local(world_center), radius / VOXEL)
+	_vt.do_box(lo, hi)
 
 
-func _ripple(pos: Vector3, power: float) -> void:
-	_ripples[_ripple_i] = Vector4(pos.x, pos.z, _now(), power)
-	_ripple_i = (_ripple_i + 1) % _ripples.size()
-	_mat.set_shader_parameter("ripples", _ripples)
+## The ground around a hit jumps once and lands hard, slab by slab (shader).
+func _jolt(pos: Vector3, inner: float, outer: float, kick: float) -> void:
+	_jolts[_jolt_i] = Vector4(pos.x, pos.z, _now(), kick)
+	_jolt_size[_jolt_i] = Vector4(inner, outer, float(randi() % 997), 0.0)
+	_jolt_i = (_jolt_i + 1) % _jolts.size()
+	_mat.set_shader_parameter("jolts", _jolts)
+	_mat.set_shader_parameter("jolt_size", _jolt_size)
 
 
-func _scar(pos: Vector3, radius: float, amount: float) -> void:
+## Marks soil as freshly turned (darker, dries back) and broken (faceted, stays).
+func _scar(pos: Vector3, radius: float, turned: float, broken: float) -> void:
 	var l := to_local(pos)
 	var cx := (l.x + size.x * 0.5) / VOXEL
 	var cz := (l.z + size.y * 0.5) / VOXEL
@@ -207,8 +253,9 @@ func _scar(pos: Vector3, radius: float, amount: float) -> void:
 		for x in range(maxi(0, int(cx - rr)), mini(_scars.get_width(), int(cx + rr) + 1)):
 			var d := Vector2(x - cx, z - cz).length() / rr
 			if d < 1.0:
-				var v := maxf(_scars.get_pixel(x, z).r, amount * (1.0 - d * d))
-				_scars.set_pixel(x, z, Color(v, v, v))
+				var old := _scars.get_pixel(x, z)
+				var k := 1.0 - d * d
+				_scars.set_pixel(x, z, Color(maxf(old.r, turned * k), maxf(old.g, minf(1.0, broken * k * 2.0)), 0.0))
 	_scar_dirty = true
 
 
@@ -218,10 +265,6 @@ func _now() -> float:
 
 func _process(delta: float) -> void:
 	_mat.set_shader_parameter("now", _now())
-	if _tremor_left > 0.0:
-		_tremor_left -= delta
-		if _tremor_left <= 0.0:
-			_mat.set_shader_parameter("tremor", Vector4.ZERO)
 	# Build the dirt mound once the earth around it has loaded
 	if not _mound_done and _vt != null:
 		_wait_t += delta
@@ -231,31 +274,39 @@ func _process(delta: float) -> void:
 			_mound_done = true
 			var m := to_global(MOUND_AT)
 			var r := (MOUND_RADIUS * MOUND_RADIUS + MOUND_HEIGHT * MOUND_HEIGHT) / (2.0 * MOUND_HEIGHT)
-			_sphere(m + Vector3(0, MOUND_HEIGHT - r, 0), r, _mode_add)
-	# Freshly turned earth slowly dries back to the field's color
+			_vt.mode = _mode_add
+			_vt.do_sphere(_terrain.to_local(m + Vector3(0, MOUND_HEIGHT - r, 0)), r / VOXEL)
+	# Freshly turned earth slowly dries back to the field's color. Cracks stay.
 	_scar_fade_t += delta
 	if _scar_fade_t > 1.0:
 		_scar_fade_t = 0.0
 		var data := _scars.get_data()
 		var any := false
-		for i in data.size():
+		for i in range(0, data.size(), 2):
 			if data[i] > 0:
 				data[i] = maxi(0, data[i] - 5)
 				any = true
 		if any:
-			_scars.set_data(_scars.get_width(), _scars.get_height(), false, Image.FORMAT_R8, data)
+			_scars.set_data(_scars.get_width(), _scars.get_height(), false, Image.FORMAT_RG8, data)
 			_scar_dirty = true
 	if _scar_dirty:
 		_scar_dirty = false
 		_scar_tex.update(_scars)
 
 
+## The game's painted shader (toon.gd, earth brush), with three additions:
+## soil color worked out per pixel (turned earth darker, deep earth darkest),
+## broken ground lit flat per face, and the jolt and tremor done as a
+## slab-by-slab offset on the open ground, so the voxels never re-mesh for them.
 func _make_material() -> ShaderMaterial:
+	var code := Toon.paint_code()
+	code = code.replace("varying float stroke_v;\n", "varying float stroke_v;\n" + SHADER_UNIFORMS)
+	code = code.replace("\tworld_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;\n", SHADER_VERTEX + "\tworld_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;\n")
+	code = code.replace("\tvec3 col = albedo.rgb;\n", SHADER_FRAGMENT)
 	var sh := Shader.new()
-	sh.code = SHADER
-	var m := ShaderMaterial.new()
+	sh.code = code
+	var m := Toon.earth(SOIL).duplicate() as ShaderMaterial
 	m.shader = sh
-	m.set_shader_parameter("soil", SOIL)
 	m.set_shader_parameter("soil_turned", SOIL_TURNED)
 	m.set_shader_parameter("soil_deep", SOIL_DEEP)
 	m.set_shader_parameter("scars", _scar_tex)
@@ -263,91 +314,71 @@ func _make_material() -> ShaderMaterial:
 	m.set_shader_parameter("field_size", size)
 	m.set_shader_parameter("ground_y", global_position.y)
 	m.set_shader_parameter("inv_scale", 1.0 / VOXEL)
-	m.set_shader_parameter("ripple_speed", RIPPLE_SPEED)
-	m.set_shader_parameter("ripples", _ripples)
+	m.set_shader_parameter("slab", SLAB)
+	m.set_shader_parameter("gravity", GRAVITY)
+	m.set_shader_parameter("jolts", _jolts)
+	m.set_shader_parameter("jolt_size", _jolt_size)
 	m.set_shader_parameter("tremor", Vector4.ZERO)
+	m.set_shader_parameter("tremor_time", Vector2(-100.0, 0.01))
 	return m
 
 
-## The game's painted cel look (toon.gd), with the soil color worked out per
-## pixel (turned earth darker, deep earth darkest), and the ripples and the
-## tremor done as a wobble on the surface, so the voxels never re-mesh for them.
-const SHADER := """
-shader_type spatial;
-render_mode cull_back, specular_disabled;
-
-uniform vec4 soil : source_color;
+const SHADER_UNIFORMS := """
 uniform vec4 soil_turned : source_color;
 uniform vec4 soil_deep : source_color;
-uniform vec4 shade_color : source_color = vec4(0.36, 0.28, 0.6, 1.0);
-uniform float rim_amount = 0.2;
-uniform float paint = 0.08;
-uniform sampler2D scars : filter_linear, repeat_disable;
+uniform sampler2D scars : filter_linear, repeat_disable;   // r turned, g broken
 uniform vec2 field_min;
 uniform vec2 field_size;
 uniform float ground_y;
 uniform float inv_scale = 4.0;
-uniform float ripple_speed = 6.0;
-uniform vec4 ripples[8];   // x, z, start time, power
 uniform float now;
-uniform vec4 tremor;       // x, z, radius, strength
+uniform float slab = 0.45;
+uniform float gravity = 30.0;
+uniform vec4 jolts[8];       // x, z, start time, kick
+uniform vec4 jolt_size[8];   // inner, outer, seed, 0
+uniform vec4 tremor;         // x, z, radius, strength
+uniform vec2 tremor_time;    // start, length
+"""
 
-varying vec3 world_pos;
-
-float hash(vec3 p) {
-	p = fract(p * 0.3183099 + 0.1);
-	p *= 17.0;
-	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-
-float noise(vec3 x) {
-	vec3 i = floor(x);
-	vec3 f = fract(x);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-		mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
-
-void vertex() {
-	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float d = 0.0;
-	for (int i = 0; i < 8; i++) {
-		vec4 r = ripples[i];
-		float t = now - r.z;
-		if (r.w > 0.0 && t >= 0.0 && t < 2.5) {
-			float dist = distance(wp.xz, r.xy);
-			float front = t * ripple_speed;
-			d += r.w * sin((dist - front) * 4.0) * exp(-((dist - front) / 0.8) * ((dist - front) / 0.8)) * exp(-t * 2.5);
+const SHADER_VERTEX := """
+	{
+		vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		vec3 wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		// Only the open ground moves, not tunnel roofs, walls or the mound top
+		float open = clamp(1.0 - abs(wp.y - ground_y) / 0.8, 0.0, 1.0) * smoothstep(0.3, 0.6, wn.y);
+		if (open > 0.0) {
+			vec2 cell = floor(wp.xz / slab);
+			float d = 0.0;
+			for (int i = 0; i < 8; i++) {
+				vec4 j = jolts[i];
+				float t = now - j.z;
+				if (j.w > 0.0 && t >= 0.0 && t < 0.4) {
+					vec4 s = jolt_size[i];
+					float f = 1.0 - clamp((distance(wp.xz, j.xy) - s.x) / max(s.y - s.x, 0.01), 0.0, 1.0);
+					// each slab is thrown once and falls back; it lands, no bounce
+					float v0 = j.w * f * (0.4 + 0.9 * hash12(cell + s.z));
+					d += max(0.0, v0 * t - 0.5 * gravity * t * t);
+				}
+			}
+			float tt = now - tremor_time.x;
+			if (tremor.w > 0.0 && tt >= 0.0 && tt < tremor_time.y) {
+				float k = max(0.0, 1.0 - distance(wp.xz, tremor.xy) / tremor.z);
+				float build = clamp(tt / tremor_time.y, 0.2, 1.0);
+				float beat = floor(now * 30.0);
+				d += (hash12(cell * 1.37 + beat) - 0.5) * 2.0 * 0.022 * tremor.w * build * k;
+			}
+			VERTEX.y += d * open * inv_scale;
 		}
 	}
-	if (tremor.w > 0.0) {
-		float k = max(0.0, 1.0 - distance(wp.xz, tremor.xy) / tremor.z);
-		d += tremor.w * k * (noise(vec3(wp.xz * 6.0, TIME * 40.0)) - 0.5) * 0.08;
-	}
-	// Only the open ground wobbles, not tunnel roofs or the top of the mound
-	d *= clamp(1.0 - abs(wp.y - ground_y) / 0.8, 0.0, 1.0);
-	VERTEX.y += d * inv_scale;
-	world_pos = wp + vec3(0.0, d, 0.0);
-}
+"""
 
-void fragment() {
-	float scar = texture(scars, (world_pos.xz - field_min) / field_size).r;
-	vec3 base = mix(soil.rgb, soil_turned.rgb, scar);
-	base = mix(base, soil_deep.rgb, clamp((ground_y - world_pos.y) / 0.8, 0.0, 1.0));
-	float n = noise(world_pos * 1.6) * 0.6 + noise(world_pos * 5.1) * 0.4;
-	vec3 col = base * (1.0 + (n - 0.5) * 2.0 * paint);
-	ALBEDO = col;
-	float rim = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	rim = smoothstep(0.66, 0.72, rim) * rim_amount;
-	EMISSION = col * rim * vec3(1.0, 0.86, 0.66);
-}
-
-void light() {
-	float ndl = dot(NORMAL, LIGHT);
-	float lit = smoothstep(0.02, 0.06, ndl) * smoothstep(0.45, 0.55, ATTENUATION);
-	float mid = smoothstep(-0.38, -0.34, ndl);
-	float level = max(lit, mid * 0.5);
-	vec3 tint = mix(shade_color.rgb, vec3(1.0), level);
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * tint * mix(0.3, 1.0, level);
-}
+const SHADER_FRAGMENT := """
+	vec2 sc = texture(scars, (world_pos.xz - field_min) / field_size).rg;
+	float below = ground_y - world_pos.y;
+	vec3 col = mix(albedo.rgb, soil_turned.rgb, sc.r);
+	col = mix(col, soil_deep.rgb, clamp((below - 0.05) / 0.6, 0.0, 1.0));
+	// Broken ground is lit flat per face, so it reads as split rock
+	vec3 facet = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
+	if (dot(facet, NORMAL) < 0.0) { facet = -facet; }
+	NORMAL = normalize(mix(NORMAL, facet, max(sc.g, step(0.1, below))));
 """

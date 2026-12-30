@@ -13,6 +13,6 @@
 .DS_Store
 Thumbs.db
 
-# Voxel Tools add-on: each person downloads it (see README, "Voxel earth").
-# It holds large per-platform binaries, so it stays out of Git.
-/addons/
+# Voxel Tools add-on (addons/zylann.voxel) IS in Git, so a pull brings it.
+# Godot's own import files for its icons are not.
+/addons/**/*.import

@@ -49,6 +49,8 @@ const FIELD_SIZE := Vector2(14, 10)
 var _grass_holes: Array[Rect2] = []
 
 
+var _earth_note := ""
+
 func _ready() -> void:
 	_environment()
 	_ground()
@@ -111,8 +113,9 @@ func _ready() -> void:
 	add_child(player)
 	player.global_position = Vector3(-8, 0.1, 2.6)
 
-	Quest.objective_changed.connect(Hud.set_objective)
-	Quest.toast_requested.connect(Hud.toast)
+	if not Quest.objective_changed.is_connected(Hud.set_objective):
+		Quest.objective_changed.connect(Hud.set_objective)
+		Quest.toast_requested.connect(Hud.toast)
 	Hud.set_objective(Quest.objective_text())
 	Hud.title_card("Day One\nThe First Morning")
 
@@ -397,7 +400,9 @@ func _field() -> void:
 	# Real earth: stomp it, punch it, throw stones into it, and it moves.
 	# With the Voxel Tools add-on it's carvable voxel earth (tunnels and all);
 	# without it, the spring-sheet version, so the game always opens.
-	var patch = VoxelField.new() if VoxelField.available() else EarthPatch.new()
+	# V switches between the two, to compare them (see README, "Voxel earth").
+	var voxel := VoxelField.available() and VoxelField.enabled
+	var patch = VoxelField.new() if voxel else EarthPatch.new()
 	patch.set("size", FIELD_SIZE)
 	patch.position = FIELD_CENTER
 	add_child(patch)
@@ -405,6 +410,21 @@ func _field() -> void:
 		var s := FieldStone.new()
 		add_child(s)
 		s.position = p
+	if VoxelField.available():
+		_earth_note = "Field: voxel earth (V switches)" if voxel else "Field: heightmap earth (V switches)"
+		get_tree().create_timer(0.5).timeout.connect(func() -> void: Hud.toast(_earth_note))
+
+
+## Testing: V swaps the field between voxel and heightmap earth and restarts
+## the morning, so the two can be felt side by side. Only with Voxel Tools.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_V:
+		if VoxelField.available() and not Hud.is_dialogue_open():
+			VoxelField.enabled = not VoxelField.enabled
+			Quest.step = Quest.Step.TALK_FRIEND
+			Quest.wall_fixed = false
+			Quest.stones_cleared = 0
+			get_tree().reload_current_scene()
 
 
 ## A shallow stream down the west side of town, with two wooden bridges.
