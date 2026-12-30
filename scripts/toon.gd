@@ -29,22 +29,24 @@ enum Brush { FIGURE, SKIN, BUILT, CLOTH, EARTH, GROUND, FOLIAGE, WATER, FIRE }
 ## paint = how much strokes vary in color, lean = how much they lean in the
 ## wind, pace = how fast they move (land 1.0, built 0.5), blocky/curl = shape,
 ## flow = how fast strokes travel along themselves, detail = brush strength
-## (faces and hands ease off so expressions stay readable).
+## (faces and hands ease off so expressions stay readable), sheen = how much a
+## surface shines (each element its own: water most, then stone, leaves, skin,
+## roof glaze; cloth and soil none), mirror = how much it reflects the world.
 const LAND_SIZE := 0.5
 const LAND_LENGTH := 3.6
 const BUILT_OWN_SIZE := 0.1      # what a house's own refined stroke would be
 const BUILT_OWN_LENGTH := 2.0
 const BRUSHES := {
-	Brush.FIGURE: {"size": 0.07, "length": 2.2, "paint": 0.07, "lean": 0.15, "pace": 0.5},
-	Brush.SKIN: {"size": 0.06, "length": 1.6, "paint": 0.03, "lean": 0.0, "pace": 0.5, "detail": 0.35},
+	Brush.FIGURE: {"size": 0.07, "length": 2.2, "paint": 0.07, "lean": 0.15, "pace": 0.5, "sheen": 0.08},
+	Brush.SKIN: {"size": 0.06, "length": 1.6, "paint": 0.03, "lean": 0.0, "pace": 0.5, "detail": 0.35, "sheen": 0.14},
 	# 50/50 between the house's own refined stroke and the land's flowing one
 	Brush.BUILT: {"size": (BUILT_OWN_SIZE + LAND_SIZE) * 0.5, "length": (BUILT_OWN_LENGTH + LAND_LENGTH) * 0.5,
-		"paint": 0.09, "lean": 0.5, "pace": 0.5},
+		"paint": 0.09, "lean": 0.5, "pace": 0.5, "sheen": 0.1},
 	Brush.CLOTH: {"size": 0.16, "length": 2.6, "paint": 0.09, "lean": 0.5, "pace": 0.5},
-	Brush.EARTH: {"size": 0.34, "length": 1.5, "paint": 0.11, "lean": 0.12, "pace": 0.5, "blocky": 1.0},
+	Brush.EARTH: {"size": 0.34, "length": 1.5, "paint": 0.11, "lean": 0.12, "pace": 0.5, "blocky": 1.0, "sheen": 0.22},
 	Brush.GROUND: {"size": LAND_SIZE, "length": LAND_LENGTH, "paint": 0.1, "lean": 1.0, "pace": 1.0, "flow": 0.05},
-	Brush.FOLIAGE: {"size": 0.2, "length": 1.4, "paint": 0.12, "lean": 1.0, "pace": 1.0},
-	Brush.WATER: {"size": 0.3, "length": 6.0, "paint": 0.14, "lean": 0.6, "pace": 1.0, "curl": 0.9, "flow": 0.55},
+	Brush.FOLIAGE: {"size": 0.2, "length": 1.4, "paint": 0.12, "lean": 1.0, "pace": 1.0, "sheen": 0.16},
+	Brush.WATER: {"size": 0.3, "length": 6.0, "paint": 0.14, "lean": 0.6, "pace": 1.0, "curl": 0.9, "flow": 0.55, "sheen": 0.9, "mirror": 1.0},
 	Brush.FIRE: {"size": 0.05, "length": 1.3, "paint": 0.16, "lean": 1.0, "pace": 6.0},
 }
 
@@ -82,7 +84,7 @@ float noise3(vec3 x) {
 
 const PAINT_CODE := """
 shader_type spatial;
-render_mode cull_back, specular_disabled;
+render_mode cull_back;
 
 global uniform float paint_time;
 global uniform float paint_mist;
@@ -106,6 +108,11 @@ uniform float keep_color = 0.0;
 uniform float sway = 0.0;
 uniform float sway_height = 1.0;
 uniform float sway_hang = 0.0;
+// Shine, painted: a soft highlight shape, broken up by the strokes
+uniform float sheen = 0.0;
+// Reflection: 1 = the stream and the well mirror the sky and the street,
+// smeared along the water's strokes
+uniform float mirror = 0.0;
 
 varying vec3 world_pos;
 varying vec3 world_nrm;
@@ -208,6 +215,22 @@ void fragment() {
 	col += step(0.82, s.x * 0.5 + 0.5) * s.z * amt * 0.5 * vec3(1.0, 0.92, 0.75) * albedo.rgb;
 	stroke_v = s.x * s.z * fade * detail;
 
+	// Shine and reflection. Most surfaces are matte paper; only the elements
+	// that shine get a highlight, and only water mirrors (the sky, plus
+	// screen-space reflections of the street on Ultra). Strokes bend the reflection, so it smears like
+	// paint instead of reading as a perfect mirror. The mist dulls both.
+	float dull = mix(1.0, 0.45, paint_mist);
+	SPECULAR = 0.7 * mirror * dull;
+	ROUGHNESS = mix(1.0, 0.06 + abs(s.x) * 0.1, mirror * dull);
+	if (mirror > 0.0) {
+		// water takes on what it reflects: darken its own paint so the
+		// reflected sky and street read on top of it
+		col *= mix(1.0, 0.8, mirror * dull);
+		METALLIC = 0.2 * mirror * dull;
+		vec3 tilt = vec3(s.x * s.z, s.y * s.z * 0.6, 0.0) * 0.12 * mirror;
+		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(tilt.x, 0.0, tilt.y, 0.0)).xyz);
+	}
+
 	// Mist: a light grey-green hue drains the color. Not darkness.
 	float m = paint_mist * (1.0 - keep_color);
 	float l = dot(col, vec3(0.3, 0.59, 0.11));
@@ -223,11 +246,27 @@ void fragment() {
 void light() {
 	// Soft painted bands, with the line between light and shadow brushed
 	float ndl = dot(NORMAL, LIGHT) + stroke_v * 0.12;
-	float lit = smoothstep(-0.02, 0.14, ndl) * smoothstep(0.3, 0.7, ATTENUATION);
-	float mid = smoothstep(-0.45, -0.28, ndl);
-	float level = max(lit, mid * 0.5);
-	vec3 tint = mix(shade_color.rgb, vec3(1.0), level);
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * tint * mix(0.3, 1.0, level);
+	if (!LIGHT_IS_DIRECTIONAL) {
+		// Lanterns and other local lights: a warm pool that fades with
+		// distance, banded softly like the sun, nothing outside its reach
+		float pool = ATTENUATION;
+		float band = mix(0.35, 1.0, smoothstep(-0.1, 0.2, ndl));
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * pool * band;
+	} else {
+		float lit = smoothstep(-0.02, 0.14, ndl) * smoothstep(0.3, 0.7, ATTENUATION);
+		float mid = smoothstep(-0.45, -0.28, ndl);
+		float level = max(lit, mid * 0.5);
+		vec3 tint = mix(shade_color.rgb, vec3(1.0), level);
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * tint * mix(0.3, 1.0, level);
+	}
+	if (sheen > 0.0) {
+		// A painted highlight: one soft-edged dab where the light glances
+		// off, not a glossy gradient. Strokes nibble at its edge.
+		vec3 h = normalize(LIGHT + VIEW);
+		float g = pow(max(dot(NORMAL, h), 0.0), mix(24.0, 160.0, sheen));
+		float dab = smoothstep(0.32, 0.5, g + stroke_v * 0.25);
+		SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * dab * sheen * 0.45 * (1.0 - paint_mist * 0.6);
+	}
 }
 """
 
@@ -381,6 +420,83 @@ void sky() {
 """
 
 
+## Painted dust and smoke with depth: each puff is a flat card shaded as if it
+## were a ball (lit side toward the sun, violet on the shadow side, a warm rim
+## against the light), with a ragged brushed edge, and it fades softly where
+## it meets the ground instead of cutting a hard line into it. Many of them
+## overlap into a cloud you read as having volume. Used by Feel.dust().
+const PUFF_CODE := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled, unshaded, fog_disabled;
+
+global uniform vec3 paint_sun;
+global uniform float paint_mist;
+
+uniform vec4 albedo : source_color = vec4(0.75, 0.62, 0.48, 1.0);
+uniform vec4 shade_color : source_color = vec4(0.42, 0.34, 0.58, 1.0);
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
+
+varying float seed;
+
+#NOISE
+
+void vertex() {
+	// Face the camera: turn the card's corners to the camera's axes in the
+	// world, then back into the particle's own space (keeps its size)
+	vec3 off = mat3(INV_VIEW_MATRIX) * VERTEX * length(MODEL_MATRIX[0].xyz);
+	VERTEX = inverse(mat3(MODEL_MATRIX)) * off;
+	seed = INSTANCE_CUSTOM.x * 13.0 + MODEL_MATRIX[3].x * 3.1 + MODEL_MATRIX[3].z * 1.7;
+}
+
+void fragment() {
+	vec2 c = UV * 2.0 - 1.0;
+	// ragged, brushed silhouette
+	float ang = atan(c.y, c.x);
+	float rag = noise3(vec3(cos(ang) * 2.2, sin(ang) * 2.2, seed)) * 0.35 + noise3(vec3(c * 5.0, seed + 4.0)) * 0.18;
+	float r = length(c) + rag - 0.2;
+	float shape = 1.0 - smoothstep(0.55, 0.78, r);
+	if (shape <= 0.001) {
+		discard;
+	}
+	// shade it like a ball: a fake normal from the card's position
+	vec3 n_view = normalize(vec3(c * 0.9, sqrt(max(1.0 - dot(c, c) * 0.81, 0.05))));
+	vec3 n = (INV_VIEW_MATRIX * vec4(n_view, 0.0)).xyz;
+	float lit = smoothstep(-0.25, 0.45, dot(n, normalize(paint_sun)));
+	vec3 col = mix(shade_color.rgb * albedo.rgb * 1.25, albedo.rgb * 1.12, lit);
+	// a warm rim where the sun is behind the cloud
+	float back = max(dot(-(INV_VIEW_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz, normalize(paint_sun)), 0.0);
+	col += vec3(1.0, 0.82, 0.55) * smoothstep(0.35, 0.75, r) * back * 0.35;
+	// mist: the grey-green hue
+	float l = dot(col, vec3(0.3, 0.59, 0.11));
+	col = mix(col, vec3(0.66, 0.72, 0.66) * (0.35 + l * 0.75), paint_mist * 0.5);
+	// soft where it meets the ground or a wall
+	float d = texture(depth_tex, SCREEN_UV).r;
+	vec4 sv = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
+	float scene_z = -sv.z / sv.w;
+	float soft = clamp((scene_z + VERTEX.z) / 0.6, 0.0, 1.0);
+	ALBEDO = col;
+	ALPHA = shape * COLOR.a * soft * 0.85;
+}
+"""
+
+static var _puff_shader: Shader
+
+
+## Material for one dust or smoke puff (see PUFF_CODE).
+static func puff_material(color: Color) -> ShaderMaterial:
+	if _puff_shader == null:
+		_puff_shader = Shader.new()
+		_puff_shader.code = PUFF_CODE.replace("#NOISE", NOISE_LIB)
+	var m := ShaderMaterial.new()
+	m.shader = _puff_shader
+	m.set_shader_parameter("albedo", color)
+	# Draw after the color-pooling screen pass (priority 100). That pass
+	# repaints the screen from a copy taken before see-through things are
+	# drawn, so anything see-through drawn before it would vanish.
+	m.render_priority = 120
+	return m
+
+
 static func _shaders() -> void:
 	if _paint_shader != null:
 		return
@@ -401,6 +517,8 @@ static func _apply_brush(m: ShaderMaterial, brush: int) -> void:
 	m.set_shader_parameter("curl", b.get("curl", 0.0))
 	m.set_shader_parameter("flow", b.get("flow", 0.0))
 	m.set_shader_parameter("detail", b.get("detail", 1.0))
+	m.set_shader_parameter("sheen", b.get("sheen", 0.0))
+	m.set_shader_parameter("mirror", b.get("mirror", 0.0))
 	if brush == Brush.FIGURE or brush == Brush.SKIN:
 		m.set_shader_parameter("keep_color", 0.8)
 
@@ -527,3 +645,44 @@ static func rock_mesh(radius: float, seed_value: int, squash: Vector3 = Vector3.
 		st.set_normal(n)
 		st.add_vertex(c)
 	return st.commit()
+
+
+## A tree crown with real shape: a dense sphere pushed out into leafy lumps,
+## with smooth normals so light rolls over it. Earth stays faceted (rock_mesh);
+## this is for soft, living things. Same seed = same crown; meshes are shared.
+static var _crowns := {}
+
+static func crown_mesh(radius: float, seed_value: int) -> ArrayMesh:
+	var key := "%d|%d" % [roundi(radius * 100.0), seed_value % 8]
+	if _crowns.has(key):
+		return _crowns[key]
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	sphere.radial_segments = 40
+	sphere.rings = 20
+	var arrays := sphere.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var noise := FastNoiseLite.new()
+	noise.seed = seed_value % 8
+	noise.frequency = 0.85 / maxf(radius, 0.1)
+	noise.fractal_octaves = 2
+	for i in verts.size():
+		var v := verts[i]
+		var n := noise.get_noise_3dv(v)
+		# lumps bulge out more than they dent in; the underside is flatter
+		var bulge := 1.0 + maxf(n, -0.15) * 0.5
+		if v.y < 0.0:
+			bulge = lerpf(bulge, 0.92, clampf(-v.y / radius, 0.0, 1.0) * 0.6)
+		verts[i] = v * bulge
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = null
+	arrays[Mesh.ARRAY_TANGENT] = null
+	var tmp := ArrayMesh.new()
+	tmp.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var st := SurfaceTool.new()
+	st.create_from(tmp, 0)
+	st.generate_normals()
+	var mesh := st.commit()
+	_crowns[key] = mesh
+	return mesh

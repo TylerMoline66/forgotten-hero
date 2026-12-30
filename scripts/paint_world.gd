@@ -14,6 +14,18 @@ extends Node
 ##
 ## Testing: M on the keyboard (or Back/Select on a controller) fades the mist
 ## in and out. P toggles the pooling pass, to compare the look and the cost.
+## G cycles the graphics level (High, Ultra, Medium, Low) and shows the frame
+## rate, so the heavier light effects can be judged on a given machine:
+##   High    light shafts in the haze, contact shading (the default)
+##   Ultra   High + the water truly mirrors the street (screen-space
+##           reflections). Untested on a real GPU: the cloud renderer draws
+##           it black, so it's opt-in until it's checked on the Mac
+##   Medium  contact shading only
+##   Low     neither; the painted look itself is unchanged
+##
+## The mist and light (bible, Art direction): the mist drains light as well as
+## color. Sun shafts, lantern glow, shine and reflections all dim in it, and
+## come back when an area is cleansed. Proposal, Dec 30, until Tyler confirms.
 
 const Toon = preload("res://scripts/toon.gd")
 
@@ -31,6 +43,10 @@ var _post: MeshInstance3D
 var _post_on := true
 var _slowed: Array[Node] = []
 var _env_base := {}
+var _lanterns: Array[OmniLight3D] = []
+
+enum Quality { HIGH, ULTRA, MEDIUM, LOW }
+var quality := Quality.HIGH
 
 
 func _ready() -> void:
@@ -64,7 +80,23 @@ func attach(env: Environment, sun_light: DirectionalLight3D) -> void:
 		"fog_color": env.fog_light_color, "fog_density": env.fog_density,
 		"saturation": env.adjustment_saturation, "sun_energy": sun_light.light_energy,
 		"ambient": env.ambient_light_color,
+		"vol_density": env.volumetric_fog_density, "glow": env.glow_intensity,
 	}
+	_apply_quality()
+
+
+## Lantern lights flicker on the fire's beat and dim in the mist.
+func add_lantern(light: OmniLight3D) -> void:
+	light.set_meta("base_energy", light.light_energy)
+	_lanterns.append(light)
+
+
+func _apply_quality() -> void:
+	if environment == null:
+		return
+	environment.volumetric_fog_enabled = quality == Quality.HIGH or quality == Quality.ULTRA
+	environment.ssr_enabled = quality == Quality.ULTRA
+	environment.ssao_enabled = quality != Quality.LOW
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -74,6 +106,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_post_on = not _post_on
 		if _post:
 			_post.visible = _post_on
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_G:
+		quality = ((quality + 1) % 4) as Quality
+		_apply_quality()
+		Hud.toast("Graphics: %s  (%d fps)" % [["High", "Ultra", "Medium", "Low"][quality], Engine.get_frames_per_second()])
 
 
 func _process(delta: float) -> void:
@@ -104,6 +140,15 @@ func _update_environment() -> void:
 	environment.ambient_light_color = (_env_base.ambient as Color).lerp(Color(0.6, 0.64, 0.66), mist * 0.7)
 	if is_instance_valid(sun):
 		sun.light_energy = lerpf(_env_base.sun_energy, _env_base.sun_energy * 0.85, mist)
+	# The mist drains the light too: the shafts in the air fade and the haze
+	# turns flat grey-green; lanterns burn lower; the bloom shrinks
+	environment.volumetric_fog_density = lerpf(_env_base.vol_density, _env_base.vol_density * 0.35, mist)
+	environment.volumetric_fog_albedo = Color(1.0, 0.9, 0.78).lerp(Color(0.78, 0.84, 0.78), mist)
+	environment.glow_intensity = lerpf(_env_base.glow, _env_base.glow * 0.5, mist)
+	for l in _lanterns:
+		if is_instance_valid(l):
+			var flick := 1.0 + sin(_time * 9.0 + l.position.x) * 0.05 + sin(_time * 23.0 + l.position.z * 3.0) * 0.04
+			l.light_energy = float(l.get_meta("base_energy")) * flick * lerpf(1.0, 0.45, mist)
 
 
 ## The pooling pass is a full-screen quad that rides on whichever camera is

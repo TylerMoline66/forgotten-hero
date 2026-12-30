@@ -69,10 +69,15 @@ void fragment() {
 
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	float lit = smoothstep(-0.02, 0.14, ndl) * smoothstep(0.3, 0.7, ATTENUATION);
-	float level = max(lit, 0.5 * smoothstep(-0.45, -0.28, ndl));
-	vec3 t = mix(shade_color.rgb, vec3(1.0), level);
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * t * mix(0.3, 1.0, level);
+	if (!LIGHT_IS_DIRECTIONAL) {
+		// lantern light: a warm pool that fades out within its reach
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * ATTENUATION * 0.8;
+	} else {
+		float lit = smoothstep(-0.02, 0.14, ndl) * smoothstep(0.3, 0.7, ATTENUATION);
+		float level = max(lit, 0.5 * smoothstep(-0.45, -0.28, ndl));
+		vec3 t = mix(shade_color.rgb, vec3(1.0), level);
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * t * mix(0.3, 1.0, level);
+	}
 }
 """
 

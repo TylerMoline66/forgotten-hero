@@ -132,10 +132,41 @@ func _environment() -> void:
 	env.ambient_light_energy = 0.38
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.78
+	# Bright things light up the air around them: a wide, soft bloom, like
+	# wet paint bleeding into the paper around a lantern
 	env.glow_enabled = true
-	env.glow_intensity = 0.22
-	env.glow_bloom = 0.03
-	env.glow_hdr_threshold = 1.1
+	env.glow_intensity = 0.3
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 0.95
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.set_glow_level(1, 0.0)
+	env.set_glow_level(3, 1.0)
+	env.set_glow_level(5, 0.6)
+	# Darker where things touch: soft contact shading under eaves, at the
+	# foot of walls and where people stand (screen-space ambient occlusion)
+	env.ssao_enabled = true
+	env.ssao_radius = 1.4
+	env.ssao_intensity = 2.4
+	env.ssao_power = 1.3
+	env.ssao_detail = 0.4
+	env.ssao_light_affect = 0.3
+	# Water mirrors the painted sky (only surfaces painted with a mirror: the
+	# stream and the well). True reflections of the street (screen-space
+	# reflections) are only on the Ultra graphics level, see paint_world.gd
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.ssr_enabled = false
+	env.ssr_max_steps = 48
+	env.ssr_fade_in = 0.2
+	env.ssr_fade_out = 2.0
+	# Light you can see: a thin, warm haze in the air that the sun shines
+	# through in shafts, and that lantern light glows in at night
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.0045
+	env.volumetric_fog_albedo = Color(1.0, 0.9, 0.78)
+	env.volumetric_fog_anisotropy = 0.55
+	env.volumetric_fog_length = 48.0
+	env.volumetric_fog_sky_affect = 0.0
+	env.volumetric_fog_ambient_inject = 0.0
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.35
 	env.adjustment_contrast = 1.12
@@ -153,6 +184,9 @@ func _environment() -> void:
 	sun.light_energy = 1.1
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 80.0
+	# Soft shadow edges: a wider blur so shadows feather like a wash
+	sun.shadow_blur = 1.6
+	sun.light_volumetric_fog_energy = 1.0
 	add_child(sun)
 	PaintWorld.attach(env, sun)
 
@@ -481,6 +515,8 @@ func _shrine_hill(c: Vector3) -> void:
 	mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mmat.albedo_color = Color(0.72, 0.7, 0.8, 0.45)
+	# drawn after the painted screen pass, or that pass paints over it
+	mmat.render_priority = 120
 	mm.material = mmat
 	motes.mesh = mm
 	motes.amount = 40
@@ -525,6 +561,18 @@ func _lanterns() -> void:
 			lamp.material_override = Toon.glow(CLOTHS[(i + int(x)) % 4].lightened(0.2), 0.9)
 			add_child(lamp)
 			lamp.position = Vector3(x, 3.0 - sin(PI * (i + 0.5) / 4.0) * 0.25, lz)
+		# The lanterns really light the street: one warm light per string
+		# (no shadows, to keep it cheap), flickering on fire's beat
+		var glow := OmniLight3D.new()
+		glow.light_color = Color(1.0, 0.68, 0.4)
+		glow.light_energy = 2.6
+		glow.omni_range = 6.5
+		glow.omni_attenuation = 1.4
+		glow.light_volumetric_fog_energy = 2.0
+		glow.shadow_enabled = false
+		add_child(glow)
+		glow.position = Vector3(x, 2.7, (z1 + z2) * 0.5)
+		PaintWorld.add_lantern(glow)
 
 
 func _banners() -> void:
@@ -578,9 +626,12 @@ func _tree(p: Vector3, h: float, r: float, leaf: Color, fruit: bool) -> void:
 	_cylinder(0.22, h, p + Vector3(0, h * 0.5, 0), WOOD, true)
 	var top := _sphere(r, p + Vector3(0, h + 0.8, 0), leaf, Brush.FOLIAGE)
 	top.scale = Vector3(1.0, 0.85, 1.0)
+	# Detailed crowns: many leafy lumps instead of a faceted ball
+	top.mesh = Toon.crown_mesh(r, int(p.x * 31.0 + p.z * 17.0))
 	top.material_override = Toon.swaying(leaf, Brush.FOLIAGE, 0.09, r * 2.0)
 	# A second, smaller clump for a fuller shape
 	var clump := _sphere(r * 0.7, p + Vector3(r * 0.5, h + 0.4, r * 0.3), leaf.darkened(0.08), Brush.FOLIAGE)
+	clump.mesh = Toon.crown_mesh(r * 0.7, int(p.x * 13.0 - p.z * 7.0))
 	clump.material_override = Toon.swaying(leaf.darkened(0.08), Brush.FOLIAGE, 0.07, r * 1.4)
 	if fruit:
 		for i in 6:

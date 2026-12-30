@@ -51,6 +51,22 @@ Godot rebuilds `.godot/` on its own; `addons/` is the Voxel Tools download.
 | Free the mouse | Start | Esc |
 | Test: fade the mist in / out | Back (Select) | M |
 | Test: color pooling pass on / off | | P |
+| Test: graphics level (High → Ultra → Medium → Low), shows the frame rate | | G |
+
+## The light (Dec 30 pass)
+
+Seven "realistic" lighting tricks, each done the painted way rather than
+photoreal: shine that differs per element (water most, then stone, leaves,
+skin, roof glaze; cloth and soil stay matte), water that mirrors the painted
+sky, soft contact shading where things touch, a thin sun haze you can see
+light in, lanterns that really light the street, painted dust clouds with
+depth when stone hits stone, and leafy tree crowns instead of faceted balls.
+In the mist all of it dims: the haze goes flat, lanterns burn low, shine dulls.
+
+Press **G** to step through the graphics levels and read the frame rate:
+**High** (default: haze + contact shading), **Ultra** (adds true water
+reflections of the street; untested on a real GPU, so tell us if the water
+goes black), **Medium** (contact shading only), **Low** (neither).
 
 ## The morning
 

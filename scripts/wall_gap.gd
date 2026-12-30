@@ -27,6 +27,8 @@ func _ready() -> void:
 	_ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_ghost_mat.albedo_color = Color(1.0, 0.85, 0.45, 0.18)
+	# drawn after the painted screen pass, or that pass paints over it
+	_ghost_mat.render_priority = 120
 	_ghost.material_override = _ghost_mat
 	add_child(_ghost)
 
