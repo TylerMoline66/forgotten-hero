@@ -20,8 +20,8 @@ as a commit you pull.
    `Documents/Games`), and click **Clone**.
 3. Install **Godot 4.7** (standard version, not .NET) from godotengine.org.
    On a Mac, drag Godot into Applications.
-4. Optional but recommended: add the Voxel Tools add-on (see **Voxel earth**
-   below). The game runs without it.
+4. Nothing else to install: the Voxel Tools add-on for the voxel earth comes
+   with the repo (see **Voxel earth** below).
 5. Open Godot → **Import** → pick `project.godot` in the cloned folder →
    **Import & Edit**. If Godot asks to upgrade the project, say yes.
 6. Press **F5** (or the ▶ Play button, top right) to play.
@@ -32,8 +32,9 @@ as a commit you pull.
 If you changed files yourself and only want the latest version, GitHub
 Desktop's **Changes** tab lets you discard your edits first.
 
-The `.godot/` cache folder and the `addons/` folder are not stored in Git.
-Godot rebuilds `.godot/` on its own; `addons/` is the Voxel Tools download.
+The `.godot/` cache folder is not stored in Git; Godot rebuilds it on its own.
+The `addons/` folder is: it holds the Voxel Tools add-on (Mac, Windows and
+Linux builds only).
 
 ## Controls
 
@@ -51,6 +52,7 @@ Godot rebuilds `.godot/` on its own; `addons/` is the Voxel Tools download.
 | Free the mouse | Start | Esc |
 | Test: fade the mist in / out | Back (Select) | M |
 | Test: color pooling pass on / off | | P |
+| Test: switch voxel / heightmap earth (restarts the morning) | | V |
 
 ## The morning
 
@@ -79,37 +81,39 @@ and feel the difference. The stomp's timing and every pose of it are the
 `STOMP_KEYS` keyframes at the top of `scripts/player.gd`. Hit-pause, shake and rumble strengths are set where
 each event happens, using the helpers in `scripts/feel.gd`.
 
-## Voxel earth (Dec 8, 2026)
+## Voxel earth (updated Dec 30, 2026)
 
-The field behind the kids' house can be real voxel earth, using Zylann's free
-Voxel Tools (MIT license). Voxel earth can be carved in any direction: craters,
-holes punched into the side of the dirt mound in the field's corner, and
-tunnels if you keep throwing at the same spot.
+The field behind the kids' house is real voxel earth, using Zylann's free
+Voxel Tools 1.7 (MIT license, in `addons/zylann.voxel`). Voxel earth can be
+carved in any direction: craters, holes punched into the side of the dirt
+mound in the field's corner, and tunnels if you keep throwing at the same spot.
 
-**Setup (about 5 minutes, once):**
+It follows the same rule as the heightmap earth: **heavy rock, never water**.
+A hit tears the ground open in one go, with square bites broken out of the
+bowl and blocky slabs heaved up around the lip. Lips stop at 40 cm, so
+hitting one spot again digs deeper instead of piling up a hill. The slabs
+around a hit hop once and land dead; before a stomp the ground rattles in
+little blocks. Broken ground is lit flat per face, like split rock, and the
+scars stay.
 
-1. Install **Godot 4.7** (standard version, not .NET) from godotengine.org.
-   The voxel add-on needs Godot 4.5 or newer.
-2. Go to https://github.com/Zylann/godot_voxel/releases and find
-   **"Voxel Tools 1.7x (GDExtension)"**. Download its zip from the Assets list.
-3. Unzip it **into this project's folder** (next to `project.godot`). You should
-   now have an `addons` folder here.
-4. Open the project in Godot 4.7. If Godot asks to restart the editor or
-   upgrade the project, say yes.
-5. Press F5. The Output panel at the bottom should say
-   "the field is voxel earth (Voxel Tools found)".
+**Compare the two earths:** press **V** in the game. It restarts the morning
+with the other earth (a note at the top says which one you're on). The two:
 
-On a Mac, if Godot says the voxel library "can't be opened" or is damaged,
-macOS has quarantined the download. Close Godot, open Terminal in the project
-folder and run `xattr -dr com.apple.quarantine addons`, then open it again.
+- **Voxel earth** (the default): real holes and tunnels, chunkier breaks.
+- **Heightmap earth** (`scripts/earth_patch.gd`): smoother, finer dents and
+  tilled rows, but it can only push the ground up and down, never tunnel.
 
-Without the add-on, the game still runs and the field uses the spring-sheet
-earth below instead. So if anything about the voxel version breaks, delete the
-`addons` folder to get back to a working game.
+**Setup:** none. It comes with the repo; pull and press F5. The Output panel
+at the bottom should say "the field is voxel earth (Voxel Tools found)".
+It needs Godot 4.5 or newer (4.7 is fine).
 
-If the voxel field looks huge, blocky or in the wrong place, set `VOXEL` to
-`1.0` at the top of `scripts/voxel_field.gd` and tell Claude what you saw.
-Tuning for the voxel field is at the top of that same file.
+If Godot ever says the voxel library "can't be opened" or is damaged, close
+Godot, open Terminal in the project folder and run
+`xattr -dr com.apple.quarantine addons`, then open it again.
+
+If anything about the voxel version breaks, delete the `addons` folder: the
+game falls back to the heightmap earth. Tuning (slab size, lip cap, how hard
+slabs fall) is at the top of `scripts/voxel_field.gd`.
 
 ## Feel upgrade (Dec 8, 2026)
 
