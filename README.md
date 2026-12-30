@@ -32,8 +32,9 @@ as a commit you pull.
 If you changed files yourself and only want the latest version, GitHub
 Desktop's **Changes** tab lets you discard your edits first.
 
-The `.godot/` cache folder and the `addons/` folder are not stored in Git.
-Godot rebuilds `.godot/` on its own; `addons/` is the Voxel Tools download.
+The `.godot/` cache folder is not stored in Git; Godot rebuilds it on its own.
+Inside `addons/`, only Terrain3D (`addons/terrain_3d`) is in Git. Voxel Tools
+is a separate download (see **Voxel earth**).
 
 ## Controls
 
@@ -157,6 +158,47 @@ hue, the hero keeps most of his color, and everything slows to half speed
 without stopping. P switches the screen pass off, so you can compare how it
 looks and how fast it runs.
 
+## The home valley (Dec 30, 2026)
+
+The village now sits in a real landscape: the first region, built with the
+free **Terrain3D** add-on (MIT license). It's already in this repo, so
+there's nothing to download. Pull and press F5.
+
+Walk out of town in any direction (about 700 m across):
+
+- **North:** a track follows the stream up the valley to the pool it starts
+  from, under a wall of mountains and one tall snowy peak.
+- **West:** past the stream and the old shrine hill, farm terraces climb the
+  hillside. Old grey boundary stones stand along them, some with a fresh
+  bowl of fruit at their foot.
+- **East:** past the orchard, pine forest and a sandstone butte.
+- **South:** the road leaves by the festival stage, passes a knoll you can
+  climb (the overlook: an old carved stone, an offering, a bench, and the whole
+  valley in view), and ends at a red gate where the valley opens. Beyond it,
+  on its own hill, is the city where the festival is held. You can't reach it
+  yet.
+
+Press M in the valley to see the mist over the whole region.
+
+**Sculpting it yourself:** open `scenes/valley_terrain.tscn` in Godot. The
+first time, turn the add-on's tools on in **Project → Project Settings →
+Plugins → Terrain3D → Enable**. Select the Terrain3D node and the sculpting
+tools appear (raise, lower, smooth, flatten, and a Color brush for painting
+roads and fields; anything not painted is colored by the shader). Save the
+scene to keep your changes; they're stored in `terrain/valley/`.
+
+The land's colors and brushwork are in `scripts/painted_terrain.gdshader`
+(meadow, golden patches, rock on steep slopes, snow line). The first shape
+came from `tools/valley/build_valley_maps.py`; running it again would wipe
+any sculpting, so don't once you've started.
+
+If Godot is open when you pull this, close and reopen the project once so it
+loads the add-on. The Output panel should then say "Valley: Terrain3D found".
+If Terrain3D can't load (for example, if you delete `addons/terrain_3d`), the
+game falls back to the flat village from before. On a Mac, if Godot says the
+terrain library "can't be opened", run `xattr -dr com.apple.quarantine addons`
+in Terminal in the project folder and reopen it.
+
 ## What's placeholder
 
 Everything you see and hear. The hero is a first rigged model (`models/hero.glb`); set `USE_HERO_MODEL` to false at the top of `scripts/player.gd` to go back to the capsule version. The other characters are made of capsules, the village of
@@ -184,3 +226,8 @@ audio replace them later without changing how the game plays.
 - `scripts/hero_model.gd` – loads the hero model, turns the existing animations into bone poses, swings the scarf bones, applies the toon look
 - `scripts/character_model.gd` – the jointed placeholder body (the friend and the woman, and the hero's fallback)
 - `scripts/scarf.gd` – the placeholder's scarf, simulated cloth
+- `scripts/valley.gd` – the home valley around the village: loads the terrain, the stream beyond town, forests, landmarks, the city on its hill, the edge of the walkable area
+- `scripts/painted_terrain.gdshader` – the valley's painted ground (Terrain3D shader)
+- `scenes/valley_terrain.tscn`, `terrain/valley/` – the Terrain3D node and its sculpted land
+- `tools/valley/` – the scripts that made the valley's first shape
+- `addons/terrain_3d/` – the Terrain3D add-on (Mac, Windows and Linux builds)

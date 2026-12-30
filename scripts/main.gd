@@ -21,6 +21,7 @@ const WallGap = preload("res://scripts/wall_gap.gd")
 const TrainingPost = preload("res://scripts/training_post.gd")
 const EarthPatch = preload("res://scripts/earth_patch.gd")
 const VoxelField = preload("res://scripts/voxel_field.gd")
+const Valley = preload("res://scripts/valley.gd")
 
 # Palette: saturated, warm, painted
 const GRASS := Color(0.38, 0.66, 0.24)
@@ -47,10 +48,15 @@ const FIELD_SIZE := Vector2(14, 10)
 
 # Ground the grass tufts stay off: paths, the plaza, the stream, footprints
 var _grass_holes: Array[Rect2] = []
+# With the Terrain3D add-on the village sits in the home valley (valley.gd):
+# real land replaces the flat ground slabs, box mesas and edge walls.
+var _valley_on := Valley.available()
 
 
 func _ready() -> void:
 	_environment()
+	if _valley_on:
+		add_child(Valley.new())
 	_ground()
 	_paths()
 	_kids_house()
@@ -141,8 +147,12 @@ func _environment() -> void:
 	env.adjustment_contrast = 1.12
 	env.fog_enabled = true
 	env.fog_light_color = Color(1.0, 0.86, 0.68)
-	env.fog_density = 0.004
+	# Thinner in the valley, so the far hills and the peak stay in view
+	env.fog_density = 0.0011 if _valley_on else 0.004
 	env.fog_sky_affect = 0.25
+	if _valley_on:
+		# far hills take on the sky's color, like distance in a painting
+		env.fog_aerial_perspective = 0.5
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -165,10 +175,8 @@ func _ground() -> void:
 	var x1 := FIELD_CENTER.x + FIELD_SIZE.x * 0.5
 	var z0 := FIELD_CENTER.z - FIELD_SIZE.y * 0.5
 	var z1 := FIELD_CENTER.z + FIELD_SIZE.y * 0.5
-	_box(Vector3(x0 + 60.0, 1, 120), Vector3((x0 - 60.0) * 0.5, -0.5, 0), GRASS, true, Brush.GROUND)
-	_box(Vector3(60.0 - x1, 1, 120), Vector3((x1 + 60.0) * 0.5, -0.5, 0), GRASS, true, Brush.GROUND)
-	_box(Vector3(x1 - x0, 1, z0 + 60.0), Vector3(FIELD_CENTER.x, -0.5, (z0 - 60.0) * 0.5), GRASS, true, Brush.GROUND)
-	_box(Vector3(x1 - x0, 1, 60.0 - z1), Vector3(FIELD_CENTER.x, -0.5, (z1 + 60.0) * 0.5), GRASS, true, Brush.GROUND)
+	if not _valley_on:
+		_slabs(x0, x1, z0, z1)
 	# Darker grass patches break up the green
 	var patches := [
 		[Vector3(-14, 0, 12), 7.0], [Vector3(10, 0, -18), 6.0], [Vector3(-26, 0, -16), 8.0],
@@ -177,6 +185,13 @@ func _ground() -> void:
 	for p in patches:
 		var mi := _cylinder(p[1], 0.03, p[0] + Vector3(0, 0.015, 0), GRASS_DARK, false, Brush.GROUND)
 		mi.scale = Vector3(1.0, 1.0, 0.65)
+
+
+func _slabs(x0: float, x1: float, z0: float, z1: float) -> void:
+	_box(Vector3(x0 + 60.0, 1, 120), Vector3((x0 - 60.0) * 0.5, -0.5, 0), GRASS, true, Brush.GROUND)
+	_box(Vector3(60.0 - x1, 1, 120), Vector3((x1 + 60.0) * 0.5, -0.5, 0), GRASS, true, Brush.GROUND)
+	_box(Vector3(x1 - x0, 1, z0 + 60.0), Vector3(FIELD_CENTER.x, -0.5, (z0 - 60.0) * 0.5), GRASS, true, Brush.GROUND)
+	_box(Vector3(x1 - x0, 1, 60.0 - z1), Vector3(FIELD_CENTER.x, -0.5, (z1 + 60.0) * 0.5), GRASS, true, Brush.GROUND)
 
 
 func _paths() -> void:
@@ -613,6 +628,8 @@ func _outcrops() -> void:
 
 
 func _mesas() -> void:
+	if _valley_on:
+		return  # the valley has real hills, buttes and mountains
 	var mesas := [
 		[Vector3(-80, 0, -95), Vector3(40, 26, 20)],
 		[Vector3(10, 0, -120), Vector3(60, 36, 24)],
@@ -642,6 +659,8 @@ func _grass() -> void:
 
 
 func _bounds() -> void:
+	if _valley_on:
+		return  # the valley has its own, much wider edge
 	var x0 := -57.0
 	var x1 := 41.0
 	var z0 := -48.0

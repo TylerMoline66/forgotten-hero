@@ -15,4 +15,7 @@ Thumbs.db
 
 # Voxel Tools add-on: each person downloads it (see README, "Voxel earth").
 # It holds large per-platform binaries, so it stays out of Git.
-/addons/
+/addons/*
+# Terrain3D is the exception: it's committed (Mac, Windows and Linux builds
+# only), so pulling the repo is all it takes to get the valley.
+!/addons/terrain_3d/

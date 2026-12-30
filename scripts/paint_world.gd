@@ -99,7 +99,9 @@ func _update_environment() -> void:
 		return
 	# A light grey-green hue, not darkness: a little more haze, a little less sun
 	environment.fog_light_color = (_env_base.fog_color as Color).lerp(Color(0.76, 0.82, 0.76), mist)
-	environment.fog_density = lerpf(_env_base.fog_density, 0.007, mist)
+	# thicker in the mist by the same amount everywhere (0.004 -> 0.007 in the
+	# village scene), so the valley stays readable at a distance
+	environment.fog_density = lerpf(_env_base.fog_density, _env_base.fog_density + 0.003, mist)
 	environment.adjustment_saturation = lerpf(_env_base.saturation, 1.0, mist)
 	environment.ambient_light_color = (_env_base.ambient as Color).lerp(Color(0.6, 0.64, 0.66), mist * 0.7)
 	if is_instance_valid(sun):

@@ -7,3 +7,9 @@
 *.jpg binary
 *.wav binary
 *.ogg binary
+*.res binary
+*.exr binary
+*.so binary
+*.dll binary
+*.dylib binary
+addons/terrain_3d/bin/** binary
